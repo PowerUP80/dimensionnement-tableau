@@ -13,7 +13,7 @@ de la description du besoin d'un client, particulier ou professionnel.
   - sections : courant admissible (mode de pose, isolant, température, groupement) puis chute de tension avec les longueurs réelles (3 % éclairage, 5 % autres usages ; 6 % / 8 % depuis un poste privé) ;
   - monophasé et triphasé avec équilibrage des phases, résidentiel et tertiaire ;
   - bilan de puissance, abonnement conseillé, tête de tableau, parafoudre, coffret avec 20 % de réserve.
-- **Livrables** : schéma unifilaire, implantation du tableau, nomenclature avec références Schneider (Resi9 XP / Acti9), devis PDF (prix saisis ou « sur demande ») avec note de calcul et schémas.
+- **Livrables** : schéma unifilaire, implantation du tableau, nomenclature avec références Schneider (Resi9 XP / Acti9), formulaire « Demande de devis à Power Up » : le client n'obtient pas de prix ; sa demande est transmise à Power Up avec un dossier PDF (nomenclature, note de calcul, schémas).
 
 ## Démarrer
 
@@ -36,6 +36,16 @@ ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 Sans clé, l'application utilise automatiquement l'analyseur local (`src/parser/heuristique.ts`).
+
+### Réception des demandes de devis
+
+Chaque demande est archivée dans `data/demandes/` (un `.json` et le dossier `.pdf`). Pour la recevoir aussi par e-mail, ajouter dans `.env` :
+
+```
+DEVIS_DESTINATAIRE=devis@votre-domaine.fr
+SMTP_URL=smtps://utilisateur:motdepasse@smtp.votre-domaine.fr
+# SMTP_FROM=no-reply@votre-domaine.fr
+```
 
 ## Références Schneider
 

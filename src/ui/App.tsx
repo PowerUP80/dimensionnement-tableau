@@ -6,7 +6,8 @@ import { EXEMPLE_APPARTEMENT_2P, EXEMPLE_ATELIER, EXEMPLE_TEXTE } from "../exemp
 import { analyserTexte } from "../parser/heuristique";
 import { depuisIA } from "../parser/ia";
 import { FormulairePieces } from "./Formulaire";
-import { cleLigne, type InfosDevis } from "./cle";
+import { DEMANDE_VIDE, type DemandeDevis } from "./cle";
+import { FormulaireDemandeDevis } from "./DemandeDevis";
 import { svgImplantation, svgUnifilaire } from "./schemas";
 
 const CLE_STOCKAGE = "dimensionnement-tableau:v1";
@@ -35,13 +36,11 @@ export function App() {
   const [texte, setTexte] = useState(() => charger(CLE_STOCKAGE + ":texte", EXEMPLE_TEXTE));
   const [analyse, setAnalyse] = useState<{ etat: "repos" | "encours" | "ok" | "erreur"; message?: string }>({ etat: "repos" });
   const [onglet, setOnglet] = useState<Onglet>("synthese");
-  const [devis, setDevis] = useState<InfosDevis>(() =>
-    charger(CLE_STOCKAGE + ":devis", { entreprise: "", coordonnees: "", numero: `D-${new Date().getFullYear()}-001`, validiteJours: 30, prix: {}, tva: 20 }),
-  );
+  const [demande, setDemande] = useState<DemandeDevis>(() => charger(CLE_STOCKAGE + ":demande", DEMANDE_VIDE));
 
   useEffect(() => sauver(CLE_STOCKAGE + ":projet", projet), [projet]);
   useEffect(() => sauver(CLE_STOCKAGE + ":texte", texte), [texte]);
-  useEffect(() => sauver(CLE_STOCKAGE + ":devis", devis), [devis]);
+  useEffect(() => sauver(CLE_STOCKAGE + ":demande", demande), [demande]);
 
   const resultat = useMemo<Resultat | { erreur: string }>(() => {
     try {
@@ -176,7 +175,7 @@ export function App() {
           {"erreur" in resultat ? (
             <p className="bandeau erreur">Erreur de calcul : {resultat.erreur}</p>
           ) : (
-            <Resultats r={resultat} onglet={onglet} setOnglet={setOnglet} devis={devis} setDevis={setDevis} />
+            <Resultats r={resultat} onglet={onglet} setOnglet={setOnglet} demande={demande} setDemande={setDemande} />
           )}
         </section>
       </main>
@@ -187,27 +186,11 @@ export function App() {
   );
 }
 
-function Resultats({ r, onglet, setOnglet, devis, setDevis }: { r: Resultat; onglet: Onglet; setOnglet: (o: Onglet) => void; devis: InfosDevis; setDevis: (d: InfosDevis) => void }) {
-  const [pdfEnCours, setPdfEnCours] = useState(false);
+function Resultats({ r, onglet, setOnglet, demande, setDemande }: { r: Resultat; onglet: Onglet; setOnglet: (o: Onglet) => void; demande: DemandeDevis; setDemande: (d: DemandeDevis) => void }) {
   const onglets: [Onglet, string][] = [
-    ["synthese", "Synthèse"], ["circuits", "Circuits"], ["unifilaire", "Unifilaire"], ["implantation", "Implantation"], ["nomenclature", "Nomenclature"], ["devis", "Devis PDF"],
+    ["synthese", "Synthèse"], ["circuits", "Circuits"], ["unifilaire", "Unifilaire"], ["implantation", "Implantation"], ["nomenclature", "Nomenclature"], ["devis", "Demande de devis"],
   ];
   const nc = r.avertissements.filter((a) => a.niveau === "non_conforme").length;
-
-  async function telechargerPdf() {
-    setPdfEnCours(true);
-    try {
-      const { genererDevisPdf } = await import("./pdf");
-      const blob = await genererDevisPdf(r, devis);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${devis.numero} - ${r.projet.nom}.pdf`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-    } finally {
-      setPdfEnCours(false);
-    }
-  }
 
   return (
     <>
@@ -281,39 +264,20 @@ function Resultats({ r, onglet, setOnglet, devis, setDevis }: { r: Resultat; ong
       {onglet === "nomenclature" && (
         <div className="contenu defile">
           <table>
-            <thead><tr><th>Référence</th><th>Désignation</th><th>Gamme</th><th>Qté</th><th>PU HT (€)</th></tr></thead>
+            <thead><tr><th>Référence</th><th>Désignation</th><th>Gamme</th><th>Qté</th></tr></thead>
             <tbody>
-              {r.nomenclature.map((l) => {
-                const cle = cleLigne(l);
-                return (
-                  <tr key={l.designation}>
-                    <td className="ref">{l.reference}</td><td>{l.designation}</td><td>{l.gamme}</td><td>{l.quantite}{l.categorie === "Câbles" ? " m" : ""}</td>
-                    <td>
-                      <input type="number" min={0} step={0.01} className="moyen" placeholder="sur demande" value={devis.prix[cle] ?? ""}
-                        onChange={(e) => setDevis({ ...devis, prix: { ...devis.prix, [cle]: e.target.value === "" ? undefined : Number(e.target.value) } })} />
-                    </td>
-                  </tr>
-                );
-              })}
+              {r.nomenclature.map((l) => (
+                <tr key={l.designation}>
+                  <td className="ref">{l.reference}</td><td>{l.designation}</td><td>{l.gamme}</td><td>{l.quantite}{l.categorie === "Câbles" ? " m" : ""}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
-          <p className="discret">* référence à confirmer sur le catalogue Schneider Electric avant commande. Les prix laissés vides apparaissent « Sur demande » dans le devis.</p>
+          <p className="discret">* référence à confirmer sur le catalogue Schneider Electric avant commande. Les prix sont communiqués par Power Up sur demande de devis.</p>
         </div>
       )}
 
-      {onglet === "devis" && (
-        <div className="contenu">
-          <div className="grille">
-            <label>Votre entreprise<input value={devis.entreprise} onChange={(e) => setDevis({ ...devis, entreprise: e.target.value })} /></label>
-            <label>N° de devis<input value={devis.numero} onChange={(e) => setDevis({ ...devis, numero: e.target.value })} /></label>
-            <label className="large">Coordonnées (adresse, SIRET, téléphone)<textarea rows={3} value={devis.coordonnees} onChange={(e) => setDevis({ ...devis, coordonnees: e.target.value })} /></label>
-            <label>Validité (jours)<input type="number" min={1} value={devis.validiteJours} onChange={(e) => setDevis({ ...devis, validiteJours: Number(e.target.value) })} /></label>
-            <label>TVA (%)<input type="number" min={0} step={0.1} value={devis.tva} onChange={(e) => setDevis({ ...devis, tva: Number(e.target.value) })} /></label>
-          </div>
-          <p>Le PDF contient : le devis avec la nomenclature Schneider, la note de calcul des circuits, le schéma unifilaire et l'implantation du tableau. Les prix se saisissent dans l'onglet Nomenclature (sinon « sur demande »).</p>
-          <button className="principal" disabled={pdfEnCours} onClick={telechargerPdf}>{pdfEnCours ? "Génération…" : "Télécharger le devis PDF"}</button>
-        </div>
-      )}
+      {onglet === "devis" && <FormulaireDemandeDevis r={r} demande={demande} setDemande={setDemande} />}
     </>
   );
 }

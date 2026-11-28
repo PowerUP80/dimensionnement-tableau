@@ -2,7 +2,7 @@
 // Démarrage : ANTHROPIC_API_KEY=... node server/index.mjs   (ou via un fichier .env)
 
 import { createServer } from "node:http";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
@@ -26,6 +26,56 @@ Règles :
 - "tri" = true uniquement pour un appareil triphasé annoncé comme tel.
 - typeProjet = "tertiaire" pour un local professionnel (bureau, commerce, atelier, restaurant…), sinon "residentiel".
 - Mets dans "remarques" tout ce que tu n'as pas pu classer ou les hypothèses faites.`;
+
+// Demandes de devis : archivées sur disque, et envoyées par e-mail si un serveur SMTP est configuré
+const DOSSIER_DEMANDES = process.env.DEMANDES_DIR ?? join(racine, "data/demandes");
+const DESTINATAIRE = process.env.DEVIS_DESTINATAIRE; // ex. devis@power-up.fr
+const SMTP_URL = process.env.SMTP_URL; // ex. smtps://utilisateur:motdepasse@smtp.exemple.fr
+const EXPEDITEUR = process.env.SMTP_FROM ?? DESTINATAIRE;
+
+async function enregistrerDemande(corps) {
+  const { demande, projet, synthese, pdf } = corps ?? {};
+  const email = String(demande?.email ?? "").trim();
+  if (!demande?.nom?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !demande?.consentement) {
+    throw Object.assign(new Error("Coordonnées incomplètes"), { status: 400 });
+  }
+  const numero = String(corps.numero ?? "").replace(/[^A-Z0-9-]/gi, "").slice(0, 40) || `DDV-${Date.now()}`;
+  await mkdir(DOSSIER_DEMANDES, { recursive: true });
+  const recu = new Date().toISOString();
+  await writeFile(join(DOSSIER_DEMANDES, `${numero}.json`), JSON.stringify({ numero, recu, demande, projet, synthese }, null, 2));
+  const pdfBuffer = typeof pdf === "string" && pdf ? Buffer.from(pdf, "base64") : null;
+  if (pdfBuffer) await writeFile(join(DOSSIER_DEMANDES, `${numero}.pdf`), pdfBuffer);
+
+  if (SMTP_URL && DESTINATAIRE) {
+    const { createTransport } = await import("nodemailer");
+    const transport = createTransport(SMTP_URL);
+    const lignes = [
+      `Nouvelle demande de devis ${numero} (${demande.profil})`,
+      "",
+      `Client : ${demande.nom}${demande.societe ? " — " + demande.societe : ""}`,
+      `E-mail : ${email}`,
+      `Téléphone : ${demande.telephone || "—"}`,
+      `Chantier : ${[demande.adresse, demande.codePostal, demande.ville].filter(Boolean).join(", ") || "—"}`,
+      `Délai : ${demande.delai || "—"}`,
+      `Message : ${demande.message || "—"}`,
+      "",
+      `Projet : ${projet?.nom ?? ""} — ${synthese?.circuits ?? "?"} circuits, ${synthese?.differentiels ?? "?"} ID, abonnement ${synthese?.abonnementKva ?? "?"} kVA`,
+      "Le dossier complet (nomenclature, note de calcul, schémas) est en pièce jointe.",
+    ];
+    await transport.sendMail({
+      from: EXPEDITEUR,
+      to: DESTINATAIRE,
+      replyTo: email,
+      subject: `Demande de devis ${numero} — ${demande.nom}`,
+      text: lignes.join("\n"),
+      attachments: [
+        ...(pdfBuffer ? [{ filename: `${numero}.pdf`, content: pdfBuffer }] : []),
+        { filename: `${numero}.json`, content: JSON.stringify({ demande, projet, synthese }, null, 2) },
+      ],
+    });
+  }
+  return { numero, envoyeParEmail: !!(SMTP_URL && DESTINATAIRE) };
+}
 
 const client = process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN ? new Anthropic() : null;
 
@@ -64,7 +114,7 @@ async function lireCorps(req) {
   let taille = 0;
   for await (const m of req) {
     taille += m.length;
-    if (taille > 100_000) throw Object.assign(new Error("Texte trop long"), { status: 413 });
+    if (taille > 8_000_000) throw Object.assign(new Error("Texte trop long"), { status: 413 });
     morceaux.push(m);
   }
   return JSON.parse(Buffer.concat(morceaux).toString("utf8") || "{}");
@@ -82,6 +132,11 @@ createServer(async (req, res) => {
       const projet = await analyser(texte);
       res.writeHead(200, { "content-type": "application/json" });
       return res.end(JSON.stringify(projet));
+    }
+    if (req.url === "/api/demande-devis" && req.method === "POST") {
+      const resultat = await enregistrerDemande(await lireCorps(req));
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(resultat));
     }
     // fichiers statiques
     const chemin = normalize(decodeURIComponent((req.url ?? "/").split("?")[0])).replace(/^(\.\.[/\\])+/, "");

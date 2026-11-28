@@ -120,7 +120,7 @@ export function dimensionner(projetEntree: Projet): Resultat {
       calibre: cal,
       poles: ctx.tri ? "4P" : "2P",
       abonnementKva,
-      note: `Abonnement conseillé : ${abonnementKva} kVA ${ctx.tri ? "triphasé" : "monophasé"} (puissance foisonnée ≈ ${kva.toFixed(1)} kVA).`,
+      note: `Abonnement conseillé : ${abonnementKva} kVA ${ctx.tri ? "triphasé" : "monophasé"} (puissance foisonnée env. ${kva.toFixed(1)} kVA).`,
     };
     if (!residentiel) {
       const ig = interrupteurGeneral(calibreSuperieurDe([40, 63, 100, 125], cal), ctx.tri);
