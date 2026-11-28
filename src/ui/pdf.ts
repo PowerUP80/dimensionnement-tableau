@@ -17,7 +17,7 @@ export async function genererDemandePdf(r: Resultat, d: DemandeDevis, numero: st
 
   // --- Page 1 : demande ----------------------------------------------------
   doc.setFont("helvetica", "bold").setFontSize(18).setTextColor(31, 138, 58).text("POWER UP", 14, 18);
-  doc.setTextColor(0).setFont("helvetica", "normal").setFontSize(9).text("Demande de devis — tableau électrique", 14, 24);
+  doc.setTextColor(0).setFont("helvetica", "normal").setFontSize(9).text("Demande de devis — dossier DimElec", 14, 24);
   doc.setFont("helvetica", "bold").setFontSize(14).text("DEMANDE DE DEVIS", L - 14, 18, { align: "right" });
   doc.setFont("helvetica", "normal").setFontSize(9).text([`N° ${numero}`, `Date : ${date}`], L - 14, 24, { align: "right" });
 

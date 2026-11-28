@@ -2,7 +2,8 @@
 // Démarrage : ANTHROPIC_API_KEY=... node server/index.mjs   (ou via un fichier .env)
 
 import { createServer } from "node:http";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
@@ -46,7 +47,8 @@ async function enregistrerDemande(corps) {
   const pdfBuffer = typeof pdf === "string" && pdf ? Buffer.from(pdf, "base64") : null;
   if (pdfBuffer) await writeFile(join(DOSSIER_DEMANDES, `${numero}.pdf`), pdfBuffer);
 
-  if (SMTP_URL && DESTINATAIRE) {
+  let envoyeParEmail = false;
+  if (SMTP_URL && DESTINATAIRE) try {
     const { createTransport } = await import("nodemailer");
     const transport = createTransport(SMTP_URL);
     const lignes = [
@@ -73,8 +75,12 @@ async function enregistrerDemande(corps) {
         { filename: `${numero}.json`, content: JSON.stringify({ demande, projet, synthese }, null, 2) },
       ],
     });
+    envoyeParEmail = true;
+  } catch (e) {
+    // la demande reste archivée : elle apparaît dans l'espace Power Up même si l'e-mail échoue
+    console.error(`E-mail de la demande ${numero} non envoyé :`, e.message);
   }
-  return { numero, envoyeParEmail: !!(SMTP_URL && DESTINATAIRE) };
+  return { numero, envoyeParEmail };
 }
 
 const client = process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN ? new Anthropic() : null;
@@ -109,6 +115,57 @@ const TYPES = {
   ".json": "application/json", ".png": "image/png", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon",
 };
 
+// --- Espace Power Up : jeton signé (HMAC), sans base de données ---------------------------
+const MOT_DE_PASSE_ADMIN = process.env.ADMIN_PASSWORD;
+const SECRET = process.env.ADMIN_SECRET ?? (MOT_DE_PASSE_ADMIN ? createHmac("sha256", "power-up").update(MOT_DE_PASSE_ADMIN).digest("hex") : "");
+const DUREE_JETON_MS = 12 * 3600 * 1000;
+
+function signer(expire) {
+  return createHmac("sha256", SECRET).update(String(expire)).digest("hex");
+}
+function creerJeton() {
+  const expire = Date.now() + DUREE_JETON_MS;
+  return `${expire}.${signer(expire)}`;
+}
+function jetonValide(req) {
+  if (!SECRET) return false;
+  const m = /^Bearer (\d+)\.([a-f0-9]{64})$/.exec(req.headers.authorization ?? "");
+  if (!m || Number(m[1]) < Date.now()) return false;
+  const attendu = Buffer.from(signer(m[1]), "hex");
+  return timingSafeEqual(attendu, Buffer.from(m[2], "hex"));
+}
+function egal(a, b) {
+  const x = createHmac("sha256", "cmp").update(a).digest();
+  const y = createHmac("sha256", "cmp").update(b).digest();
+  return timingSafeEqual(x, y);
+}
+const tentatives = new Map();
+function exigerAdmin(req) {
+  if (!jetonValide(req)) throw Object.assign(new Error("Accès réservé à Power Up"), { status: 401 });
+}
+
+async function listerDemandes() {
+  let fichiers = [];
+  try {
+    fichiers = (await readdir(DOSSIER_DEMANDES)).filter((f) => f.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const demandes = await Promise.all(
+    fichiers.map(async (f) => {
+      const d = JSON.parse(await readFile(join(DOSSIER_DEMANDES, f), "utf8"));
+      return {
+        numero: d.numero, recu: d.recu, profil: d.demande?.profil, nom: d.demande?.nom, societe: d.demande?.societe,
+        email: d.demande?.email, telephone: d.demande?.telephone,
+        chantier: [d.demande?.adresse, d.demande?.codePostal, d.demande?.ville].filter(Boolean).join(", "),
+        delai: d.demande?.delai, message: d.demande?.message, projet: d.projet?.nom,
+        circuits: d.synthese?.circuits, differentiels: d.synthese?.differentiels, abonnementKva: d.synthese?.abonnementKva,
+      };
+    }),
+  );
+  return demandes.sort((a, b) => String(b.recu).localeCompare(String(a.recu)));
+}
+
 async function lireCorps(req) {
   const morceaux = [];
   let taille = 0;
@@ -124,7 +181,35 @@ createServer(async (req, res) => {
   try {
     if (req.url === "/api/statut") {
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify({ ia: !!client, modele: MODELE }));
+      return res.end(JSON.stringify({ ia: !!client, modele: MODELE, espacePowerUp: !!MOT_DE_PASSE_ADMIN }));
+    }
+    if (req.url === "/api/admin/connexion" && req.method === "POST") {
+      const ip = req.socket.remoteAddress ?? "?";
+      const t = tentatives.get(ip) ?? { n: 0, depuis: Date.now() };
+      if (Date.now() - t.depuis > 15 * 60_000) Object.assign(t, { n: 0, depuis: Date.now() });
+      if (t.n >= 10) throw Object.assign(new Error("Trop de tentatives, réessayez dans 15 minutes"), { status: 429 });
+      const { motDePasse } = await lireCorps(req);
+      if (!MOT_DE_PASSE_ADMIN || typeof motDePasse !== "string" || !egal(motDePasse, MOT_DE_PASSE_ADMIN)) {
+        t.n++;
+        tentatives.set(ip, t);
+        throw Object.assign(new Error(MOT_DE_PASSE_ADMIN ? "Mot de passe incorrect" : "Espace Power Up non configuré (ADMIN_PASSWORD)"), { status: 401 });
+      }
+      tentatives.delete(ip);
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ jeton: creerJeton() }));
+    }
+    if (req.url === "/api/admin/demandes" && req.method === "GET") {
+      exigerAdmin(req);
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(await listerDemandes()));
+    }
+    const mPdf = /^\/api\/admin\/demandes\/([A-Z0-9-]+)\.(pdf|json)$/i.exec(req.url ?? "");
+    if (mPdf && req.method === "GET") {
+      exigerAdmin(req);
+      const contenu = await readFile(join(DOSSIER_DEMANDES, `${mPdf[1]}.${mPdf[2]}`)).catch(() => null);
+      if (!contenu) throw Object.assign(new Error("Demande introuvable"), { status: 404 });
+      res.writeHead(200, { "content-type": mPdf[2] === "pdf" ? "application/pdf" : "application/json" });
+      return res.end(contenu);
     }
     if (req.url === "/api/analyse" && req.method === "POST") {
       const { texte } = await lireCorps(req);
@@ -157,5 +242,5 @@ createServer(async (req, res) => {
     res.end(JSON.stringify({ erreur: e.message }));
   }
 }).listen(PORT, () => {
-  console.log(`Application : http://localhost:${PORT}  (IA ${client ? "active, " + MODELE : "désactivée"})`);
+  console.log(`DimElec : http://localhost:${PORT}  (IA ${client ? "active, " + MODELE : "désactivée"})`);
 });

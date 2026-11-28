@@ -1,6 +1,6 @@
 {
-  "name": "Dimensionnement de tableau électrique",
-  "short_name": "Tableau élec",
+  "name": "DimElec — dimensionnement de tableau électrique",
+  "short_name": "DimElec",
   "description": "Dimensionnement NF C 15-100 avec matériel Schneider Electric",
   "start_url": "/",
   "display": "standalone",

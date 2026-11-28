@@ -1,4 +1,4 @@
-# Dimensionnement de tableau électrique — NF C 15-100 / Schneider Electric
+# DimElec — dimensionnement de tableau électrique (NF C 15-100 / Schneider Electric)
 
 Application web (installable sur PC comme logiciel de bureau) qui dimensionne un tableau électrique à partir
 de la description du besoin d'un client, particulier ou professionnel.
@@ -37,15 +37,16 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 Sans clé, l'application utilise automatiquement l'analyseur local (`src/parser/heuristique.ts`).
 
-### Réception des demandes de devis
+### Réception des demandes de devis (Power Up)
 
-Chaque demande est archivée dans `data/demandes/` (un `.json` et le dossier `.pdf`). Pour la recevoir aussi par e-mail, ajouter dans `.env` :
+Le client voit un résumé (chiffres clés, circuits, points de vigilance) et envoie une demande de devis.
+Chaque demande est archivée dans `data/demandes/` (un `.json` et le dossier `.pdf`) et envoyée par e-mail
+à `DEVIS_DESTINATAIRE` si `SMTP_URL` est renseigné (voir `.env.example`, réglages IONOS inclus).
 
-```
-DEVIS_DESTINATAIRE=devis@votre-domaine.fr
-SMTP_URL=smtps://utilisateur:motdepasse@smtp.votre-domaine.fr
-# SMTP_FROM=no-reply@votre-domaine.fr
-```
+### Espace Power Up
+
+Bouton « Espace Power Up » en haut à droite, protégé par `ADMIN_PASSWORD` : schéma unifilaire, implantation,
+nomenclature avec références Schneider, note de calcul complète et liste des demandes reçues avec leur PDF.
 
 ## Références Schneider
 

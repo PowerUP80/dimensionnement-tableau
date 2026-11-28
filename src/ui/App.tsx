@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { dimensionner } from "../engine/dimensionner";
 import { LIBELLE_POSE } from "../engine/normes";
 import type { Projet, Resultat } from "../engine/types";
@@ -8,9 +8,10 @@ import { depuisIA } from "../parser/ia";
 import { FormulairePieces } from "./Formulaire";
 import { DEMANDE_VIDE, type DemandeDevis } from "./cle";
 import { FormulaireDemandeDevis } from "./DemandeDevis";
+import { Connexion, DemandesRecues, lireJeton, oublierJeton } from "./EspacePowerUp";
 import { svgImplantation, svgUnifilaire } from "./schemas";
 
-const CLE_STOCKAGE = "dimensionnement-tableau:v1";
+const CLE_STOCKAGE = "dimelec:v1";
 
 function charger<T>(cle: string, defaut: T): T {
   try {
@@ -28,7 +29,7 @@ function sauver(cle: string, v: unknown) {
   }
 }
 
-type Onglet = "synthese" | "circuits" | "unifilaire" | "implantation" | "nomenclature" | "devis";
+type Onglet = "synthese" | "circuits" | "unifilaire" | "implantation" | "nomenclature" | "devis" | "demandes";
 
 export function App() {
   const [projet, setProjet] = useState<Projet>(() => charger(CLE_STOCKAGE + ":projet", EXEMPLE_APPARTEMENT_2P));
@@ -36,6 +37,13 @@ export function App() {
   const [texte, setTexte] = useState(() => charger(CLE_STOCKAGE + ":texte", EXEMPLE_TEXTE));
   const [analyse, setAnalyse] = useState<{ etat: "repos" | "encours" | "ok" | "erreur"; message?: string }>({ etat: "repos" });
   const [onglet, setOnglet] = useState<Onglet>("synthese");
+  const [jeton, setJeton] = useState<string | null>(() => lireJeton());
+  const [connexion, setConnexion] = useState(false);
+  const deconnecter = useCallback(() => {
+    oublierJeton();
+    setJeton(null);
+    setOnglet("synthese");
+  }, []);
   const [demande, setDemande] = useState<DemandeDevis>(() => charger(CLE_STOCKAGE + ":demande", DEMANDE_VIDE));
 
   useEffect(() => sauver(CLE_STOCKAGE + ":projet", projet), [projet]);
@@ -80,14 +88,19 @@ export function App() {
         <div className="marque">
           <span className="logo">⚡</span>
           <div>
-            <h1>Dimensionnement de tableau électrique</h1>
-            <p>NF C 15-100 · Schneider Electric Resi9 / Acti9</p>
+            <h1>DimElec</h1>
+            <p>Dimensionnement de tableau électrique · NF C 15-100 · Schneider Electric · par Power Up</p>
           </div>
         </div>
         <div className="actions-tete">
           <button className="secondaire" onClick={() => setProjet(EXEMPLE_APPARTEMENT_2P)}>Exemple appartement</button>
           <button className="secondaire" onClick={() => setProjet(EXEMPLE_ATELIER)}>Exemple atelier tri</button>
           <button className="secondaire" onClick={() => { setProjet({ ...EXEMPLE_APPARTEMENT_2P, nom: "Nouveau projet", pieces: [] }); setTexte(""); }}>Nouveau</button>
+          {jeton ? (
+            <button className="secondaire admin" onClick={deconnecter}>Quitter l'espace Power Up</button>
+          ) : (
+            <button className="secondaire" onClick={() => setConnexion(true)}>Espace Power Up</button>
+          )}
         </div>
       </header>
 
@@ -175,21 +188,27 @@ export function App() {
           {"erreur" in resultat ? (
             <p className="bandeau erreur">Erreur de calcul : {resultat.erreur}</p>
           ) : (
-            <Resultats r={resultat} onglet={onglet} setOnglet={setOnglet} demande={demande} setDemande={setDemande} />
+            <Resultats r={resultat} onglet={onglet} setOnglet={setOnglet} demande={demande} setDemande={setDemande} jeton={jeton} onExpire={deconnecter} />
           )}
         </section>
       </main>
       <footer>
         Outil d'aide au dimensionnement. Les résultats doivent être vérifiés par un professionnel qualifié ; les références marquées * sont à confirmer sur le catalogue Schneider Electric.
       </footer>
+      {connexion && <Connexion onFermer={() => setConnexion(false)} onConnecte={(j) => { setJeton(j); setConnexion(false); }} />}
     </div>
   );
 }
 
-function Resultats({ r, onglet, setOnglet, demande, setDemande }: { r: Resultat; onglet: Onglet; setOnglet: (o: Onglet) => void; demande: DemandeDevis; setDemande: (d: DemandeDevis) => void }) {
-  const onglets: [Onglet, string][] = [
-    ["synthese", "Synthèse"], ["circuits", "Circuits"], ["unifilaire", "Unifilaire"], ["implantation", "Implantation"], ["nomenclature", "Nomenclature"], ["devis", "Demande de devis"],
-  ];
+function Resultats({ r, onglet: ongletDemande, setOnglet, demande, setDemande, jeton, onExpire }: {
+  r: Resultat; onglet: Onglet; setOnglet: (o: Onglet) => void; demande: DemandeDevis; setDemande: (d: DemandeDevis) => void; jeton: string | null; onExpire: () => void;
+}) {
+  const admin = !!jeton;
+  // Le client voit un résumé ; le détail (schémas, références) est réservé à l'espace Power Up
+  const onglets: [Onglet, string][] = admin
+    ? [["synthese", "Synthèse"], ["circuits", "Circuits"], ["unifilaire", "Unifilaire"], ["implantation", "Implantation"], ["nomenclature", "Nomenclature"], ["demandes", "Demandes reçues"]]
+    : [["synthese", "Synthèse"], ["circuits", "Circuits"], ["devis", "Demande de devis"]];
+  const onglet: Onglet = onglets.some(([k]) => k === ongletDemande) ? ongletDemande : "synthese";
   const nc = r.avertissements.filter((a) => a.niveau === "non_conforme").length;
 
   return (
@@ -210,7 +229,7 @@ function Resultats({ r, onglet, setOnglet, demande, setDemande }: { r: Resultat;
       {onglet === "synthese" && (
         <div className="contenu">
           <h3>Tête de tableau</h3>
-          <p><strong>{r.tete.designation}</strong><br />{r.tete.reference}<br /><span className="discret">{r.tete.note}</span></p>
+          <p><strong>{r.tete.designation}</strong><br />{admin && <>{r.tete.reference}<br /></>}<span className="discret">{r.tete.note}</span></p>
           <h3>Bilan de puissance</h3>
           <ul className="bilan">
             <li>Puissance installée : <strong>{(r.bilan.puissanceInstalleeW / 1000).toFixed(1)} kW</strong></li>
@@ -220,10 +239,10 @@ function Resultats({ r, onglet, setOnglet, demande, setDemande }: { r: Resultat;
           </ul>
           <h3>Différentiels</h3>
           <table>
-            <thead><tr><th>ID</th><th>Calibre</th><th>Type</th><th>Phase</th><th>Circuits</th><th>Référence</th></tr></thead>
+            <thead><tr><th>ID</th><th>Calibre</th><th>Type</th><th>Phase</th><th>Circuits</th>{admin && <th>Référence</th>}</tr></thead>
             <tbody>
               {r.differentiels.map((d) => (
-                <tr key={d.repere}><td>{d.repere}</td><td>{d.poles} {d.calibre} A</td><td><span className={`pastille t${d.type}`}>{d.type}</span> 30 mA</td><td>{d.phase}</td><td>{d.circuits.join(", ")}</td><td className="ref">{d.reference}</td></tr>
+                <tr key={d.repere}><td>{d.repere}</td><td>{d.poles} {d.calibre} A</td><td><span className={`pastille t${d.type}`}>{d.type}</span> 30 mA</td><td>{d.phase}</td><td>{d.circuits.join(", ")}</td>{admin && <td className="ref">{d.reference}</td>}</tr>
               ))}
             </tbody>
           </table>
@@ -234,7 +253,28 @@ function Resultats({ r, onglet, setOnglet, demande, setDemande }: { r: Resultat;
         </div>
       )}
 
-      {onglet === "circuits" && (
+      {onglet === "circuits" && !admin && (
+        <div className="contenu defile">
+          <table>
+            <thead><tr><th>Rep.</th><th>Circuit</th><th>Protection</th><th>Différentiel</th></tr></thead>
+            <tbody>
+              {r.circuits.map((c) => {
+                const d = r.differentiels.find((x) => x.repere === c.differentiel);
+                return (
+                  <tr key={c.repere}>
+                    <td>{c.repere}</td><td>{c.designation}</td><td>{c.in} A</td>
+                    <td>{d ? <><span className={`pastille t${d.type}`}>{d.type}</span> {d.repere}</> : "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="discret">Le schéma unifilaire, l'implantation du tableau et la nomenclature du matériel sont joints au devis de Power Up.</p>
+          <button className="principal" onClick={() => setOnglet("devis")}>Demander mon devis</button>
+        </div>
+      )}
+
+      {onglet === "circuits" && admin && (
         <div className="contenu defile">
           <table className="circuits">
             <thead>
@@ -277,6 +317,7 @@ function Resultats({ r, onglet, setOnglet, demande, setDemande }: { r: Resultat;
         </div>
       )}
 
+      {onglet === "demandes" && jeton && <DemandesRecues jeton={jeton} onExpire={onExpire} />}
       {onglet === "devis" && <FormulaireDemandeDevis r={r} demande={demande} setDemande={setDemande} />}
     </>
   );

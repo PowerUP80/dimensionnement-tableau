@@ -1,9 +1,9 @@
 {
-  "name": "dimensionnement-tableau",
+  "name": "dimelec",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Dimensionnement de tableau électrique NF C 15-100 avec matériel Schneider (Resi9 / Acti9)",
+  "description": "DimElec : dimensionnement de tableau électrique NF C 15-100 avec matériel Schneider (Resi9 / Acti9)",
   "scripts": {
     "dev": "vite",
     "dev:api": "node --env-file-if-exists=.env server/index.mjs",
