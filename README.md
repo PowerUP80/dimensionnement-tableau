@@ -28,7 +28,7 @@ En développement : `npm run dev:api` dans un terminal et `npm run dev` dans un 
 
 ### Analyse IA du texte libre
 
-Créer un fichier `.env` à la racine :
+Copier `.env.example` en `.env` à la racine et le compléter :
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
