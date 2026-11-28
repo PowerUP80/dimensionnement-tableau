@@ -1,0 +1,190 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "nom": {
+   "type": "string"
+  },
+  "typeProjet": {
+   "type": "string",
+   "enum": [
+    "residentiel",
+    "tertiaire"
+   ]
+  },
+  "alimentation": {
+   "type": "string",
+   "enum": [
+    "mono",
+    "tri"
+   ]
+  },
+  "surfaceTotaleM2": {
+   "type": [
+    "number",
+    "null"
+   ]
+  },
+  "pieces": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "nom": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "sejour",
+       "chambre",
+       "cuisine",
+       "sdb",
+       "wc",
+       "entree",
+       "couloir",
+       "bureau",
+       "cellier",
+       "garage",
+       "exterieur",
+       "buanderie",
+       "local_technique",
+       "commerce",
+       "atelier",
+       "autre"
+      ]
+     },
+     "surfaceM2": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "longueurM": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "equipements": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "eclairage",
+          "spot",
+          "prise",
+          "prise_commandee",
+          "plaque",
+          "four",
+          "lave_vaisselle",
+          "lave_linge",
+          "seche_linge",
+          "refrigerateur",
+          "congelateur",
+          "hotte",
+          "micro_ondes",
+          "chauffe_eau",
+          "radiateur",
+          "seche_serviettes",
+          "plancher_chauffant",
+          "climatisation",
+          "pac",
+          "vmc",
+          "interphone",
+          "alarme",
+          "volet_roulant",
+          "portail",
+          "coffret_communication",
+          "irve",
+          "pv",
+          "moteur",
+          "pompe_piscine",
+          "circuit_libre"
+         ]
+        },
+        "quantite": {
+         "type": "integer"
+        },
+        "puissanceW": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "allumage": {
+         "anyOf": [
+          {
+           "type": "string",
+           "enum": [
+            "simple",
+            "va-et-vient",
+            "double-allumage",
+            "telerupteur",
+            "detecteur",
+            "variateur"
+           ]
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "tri": {
+         "type": "boolean"
+        },
+        "longueurM": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "libelle": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "type",
+        "quantite",
+        "puissanceW",
+        "allumage",
+        "tri",
+        "longueurM",
+        "libelle"
+       ]
+      }
+     }
+    },
+    "required": [
+     "nom",
+     "type",
+     "surfaceM2",
+     "longueurM",
+     "equipements"
+    ]
+   }
+  },
+  "remarques": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  }
+ },
+ "required": [
+  "nom",
+  "typeProjet",
+  "alimentation",
+  "surfaceTotaleM2",
+  "pieces",
+  "remarques"
+ ]
+}

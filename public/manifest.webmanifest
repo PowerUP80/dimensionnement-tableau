@@ -1,0 +1,11 @@
+{
+  "name": "Dimensionnement de tableau électrique",
+  "short_name": "Tableau élec",
+  "description": "Dimensionnement NF C 15-100 avec matériel Schneider Electric",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "fr",
+  "icons": [{ "src": "/icone.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
