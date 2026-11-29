@@ -7,9 +7,9 @@ let serveur: ChildProcess;
 
 beforeAll(async () => {
   execSync("npx vite build --ssr src/serveur/api.ts --outDir build/serveur --emptyOutDir --logLevel error", { stdio: "inherit" });
-  const env = { ...process.env, PORT: String(PORT), ADMIN_PASSWORD: "test", DEMANDES_DIR: "/tmp/dimelec-test-demandes" };
-  delete env.ANTHROPIC_API_KEY;
-  delete env.ANTHROPIC_AUTH_TOKEN;
+  const env: Record<string, string | undefined> = { ...process.env, PORT: String(PORT), ADMIN_PASSWORD: "test", DEMANDES_DIR: "/tmp/dimelec-test-demandes" };
+  delete env["ANTHROPIC_API_KEY"];
+  delete env["ANTHROPIC_AUTH_TOKEN"];
   serveur = spawn("node", ["server/index.mjs"], { env, stdio: "pipe" });
   for (let i = 0; i < 50; i++) {
     try {

@@ -7,9 +7,9 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "node --env-file-if-exists=.env server/index.mjs",
-    "build": "tsc -p tsconfig.json --noEmit && vite build && vite build --ssr src/serveur/api.ts --outDir build/serveur --emptyOutDir",
+    "build": "vite build && vite build --ssr src/serveur/api.ts --outDir build/serveur --emptyOutDir",
     "start": "node --env-file-if-exists=.env server/index.mjs",
-    "test": "vitest run",
+    "test": "tsc -p tsconfig.json --noEmit && vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build:serveur": "vite build --ssr src/serveur/api.ts --outDir build/serveur --emptyOutDir"
   },
