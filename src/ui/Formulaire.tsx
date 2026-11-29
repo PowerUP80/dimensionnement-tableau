@@ -1,4 +1,4 @@
-import { LIBELLE_PIECE, PROFILS } from "../engine/normes";
+import { EQUIPEMENTS as PROFILS, LIBELLE_PIECE } from "../shared/libelles";
 import type { Allumage, Equipement, Piece, Projet, TypeEquipement, TypePiece } from "../engine/types";
 
 const GROUPES: { titre: string; types: TypeEquipement[] }[] = [

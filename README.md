@@ -15,16 +15,22 @@ de la description du besoin d'un client, particulier ou professionnel.
   - bilan de puissance, abonnement conseillé, tête de tableau, parafoudre, coffret avec 20 % de réserve.
 - **Livrables** : schéma unifilaire, implantation du tableau, nomenclature avec références Schneider (Resi9 XP / Acti9), formulaire « Demande de devis à Power Up » : le client n'obtient pas de prix ; sa demande est transmise à Power Up avec un dossier PDF (nomenclature, note de calcul, schémas).
 
+## Architecture
+
+Le calcul (règles NF C 15-100, catalogue Schneider, génération du dossier PDF) s'exécute **uniquement sur le serveur**
+(`src/engine`, `src/serveur`, compilés dans `build/serveur` par `npm run build`). Le navigateur ne reçoit que
+le résumé ; le détail complet n'est envoyé qu'après connexion à l'espace Power Up.
+
 ## Démarrer
 
 ```bash
 npm install
 npm test          # tests du moteur et de l'analyseur (exemple client appartement 2 pièces)
-npm run build     # construit l'application dans dist/
+npm run build     # construit l'interface (dist/) et le moteur serveur (build/serveur/)
 npm start         # sert l'application sur http://localhost:8787
 ```
 
-En développement : `npm run dev:api` dans un terminal et `npm run dev` dans un autre.
+En développement : `npm run build:serveur && npm run dev:api` dans un terminal et `npm run dev` dans un autre.
 
 ### Analyse IA du texte libre
 

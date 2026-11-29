@@ -1,8 +1,11 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { Resultat } from "../engine/types";
-import type { DemandeDevis } from "./cle";
-import { svgImplantation, svgUnifilaire, svgVersPng } from "./schemas";
+import type { DemandeDevis } from "../shared/demande";
+import { svgImplantation, svgUnifilaire } from "../shared/schemas";
+
+/** Rasterise un SVG en PNG (fourni par le serveur : resvg) */
+export type Rasteriseur = (svg: string) => Promise<{ data: Uint8Array; largeur: number; hauteur: number }>;
 
 const fmt = (n: number) => String(n).replace(".", ",");
 
@@ -10,7 +13,7 @@ const fmt = (n: number) => String(n).replace(".", ",");
  * Dossier de demande de devis adressé à Power Up : coordonnées du client, nomenclature (sans prix),
  * note de calcul et schémas. Généré dans le navigateur puis transmis au serveur.
  */
-export async function genererDemandePdf(r: Resultat, d: DemandeDevis, numero: string): Promise<Blob> {
+export async function genererDemandePdf(r: Resultat, d: DemandeDevis, numero: string, rasteriser: Rasteriseur): Promise<Uint8Array> {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const date = new Date().toLocaleDateString("fr-FR");
   const L = 210;
@@ -107,7 +110,7 @@ export async function genererDemandePdf(r: Resultat, d: DemandeDevis, numero: st
 
   // --- Pages 3 et 4 : schémas ------------------------------------------------------
   for (const [titre, svg] of [["Schéma unifilaire", svgUnifilaire(r)], ["Implantation du tableau", svgImplantation(r)]] as const) {
-    const png = await svgVersPng(svg);
+    const png = await rasteriser(svg);
     doc.addPage("a4", "landscape");
     const maxW = 297 - 20;
     const maxH = 210 - 20;
@@ -126,5 +129,5 @@ export async function genererDemandePdf(r: Resultat, d: DemandeDevis, numero: st
     doc.text(`Demande ${numero} — page ${i}/${n}`, w - 10, h - 5, { align: "right" });
     doc.setTextColor(0);
   }
-  return doc.output("blob");
+  return new Uint8Array(doc.output("arraybuffer"));
 }

@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { dimensionner } from "../engine/dimensionner";
-import { LIBELLE_POSE } from "../engine/normes";
-import type { Projet, Resultat } from "../engine/types";
+import { useCallback, useEffect, useState } from "react";
+import type { Projet, Resultat, Resume } from "../engine/types";
 import { EXEMPLE_APPARTEMENT_2P, EXEMPLE_ATELIER, EXEMPLE_TEXTE } from "../exemples";
-import { analyserTexte } from "../parser/heuristique";
-import { depuisIA } from "../parser/ia";
+import { DEMANDE_VIDE, type DemandeDevis } from "../shared/demande";
+import { LIBELLE_POSE } from "../shared/libelles";
+import { svgImplantation, svgUnifilaire } from "../shared/schemas";
 import { FormulairePieces } from "./Formulaire";
-import { DEMANDE_VIDE, type DemandeDevis } from "./cle";
 import { FormulaireDemandeDevis } from "./DemandeDevis";
 import { Connexion, DemandesRecues, lireJeton, oublierJeton } from "./EspacePowerUp";
-import { svgImplantation, svgUnifilaire } from "./schemas";
 
 const CLE_STOCKAGE = "dimelec:v1";
 
@@ -28,6 +25,8 @@ function sauver(cle: string, v: unknown) {
     /* stockage indisponible */
   }
 }
+
+type Reponse = Resume | (Resultat & { niveau: "complet" });
 
 type Onglet = "synthese" | "circuits" | "unifilaire" | "implantation" | "nomenclature" | "devis" | "demandes";
 
@@ -50,33 +49,48 @@ export function App() {
   useEffect(() => sauver(CLE_STOCKAGE + ":texte", texte), [texte]);
   useEffect(() => sauver(CLE_STOCKAGE + ":demande", demande), [demande]);
 
-  const resultat = useMemo<Resultat | { erreur: string }>(() => {
-    try {
-      return dimensionner(projet);
-    } catch (e) {
-      return { erreur: (e as Error).message };
-    }
-  }, [projet]);
+  // Le calcul est fait par le serveur : résumé pour le client, détail complet pour Power Up connecté
+  const [resultat, setResultat] = useState<Reponse | { erreur: string } | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    const minuterie = setTimeout(async () => {
+      try {
+        const rep = await fetch("/api/dimensionner", {
+          method: "POST",
+          signal: ctrl.signal,
+          headers: { "content-type": "application/json", ...(jeton ? { authorization: `Bearer ${jeton}` } : {}) },
+          body: JSON.stringify({ projet }),
+        });
+        const corps = await rep.json().catch(() => ({}));
+        if (!rep.ok) throw new Error(corps.erreur ?? `HTTP ${rep.status}`);
+        setResultat(corps);
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") setResultat({ erreur: (e as Error).message });
+      }
+    }, 250);
+    return () => {
+      clearTimeout(minuterie);
+      ctrl.abort();
+    };
+  }, [projet, jeton]);
 
   async function lancerAnalyse() {
     setAnalyse({ etat: "encours" });
     try {
       const rep = await fetch("/api/analyse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ texte }) });
-      if (!rep.ok) throw new Error((await rep.json().catch(() => ({}))).erreur ?? `HTTP ${rep.status}`);
-      const { projet: p, remarques } = depuisIA(await rep.json(), projet);
-      setProjet(p);
-      setAnalyse({ etat: "ok", message: `Analyse IA (Claude) terminée.${remarques.length ? " Remarques : " + remarques.join(" · ") : ""}` });
-    } catch (e) {
-      const { projet: p, nonReconnu } = analyserTexte(texte);
-      setProjet({ ...p, client: projet.client, adresse: projet.adresse, options: projet.options });
+      const corps = await rep.json().catch(() => ({}));
+      if (!rep.ok) throw new Error(corps.erreur ?? `HTTP ${rep.status}`);
+      const p = corps.projet as Projet;
+      setProjet({ ...p, client: projet.client, adresse: projet.adresse, options: projet.options, gamme: projet.gamme ?? "auto" });
+      const remarques: string[] = corps.remarques ?? [];
       setAnalyse({
         etat: "ok",
-        message:
-          `Analyse locale utilisée (IA indisponible : ${(e as Error).message}).` +
-          (nonReconnu.length ? ` Non reconnu : « ${nonReconnu.join(" », « ")} ».` : ""),
+        message: `${corps.source === "ia" ? "Analyse IA terminée." : "Analyse terminée."}${remarques.length ? " " + remarques.join(" · ") : ""} Vérifiez les pièces ci-dessous.`,
       });
+      setSaisie("formulaire");
+    } catch (e) {
+      setAnalyse({ etat: "erreur", message: `L'analyse a échoué : ${(e as Error).message}` });
     }
-    setSaisie("formulaire");
   }
 
   const maj = (patch: Partial<Projet>) => setProjet({ ...projet, ...patch });
@@ -185,10 +199,12 @@ export function App() {
         </section>
 
         <section className="panneau resultats">
-          {"erreur" in resultat ? (
+          {!resultat ? (
+            <p className="discret">Calcul en cours…</p>
+          ) : "erreur" in resultat ? (
             <p className="bandeau erreur">Erreur de calcul : {resultat.erreur}</p>
           ) : (
-            <Resultats r={resultat} onglet={onglet} setOnglet={setOnglet} demande={demande} setDemande={setDemande} jeton={jeton} onExpire={deconnecter} />
+            <Resultats r={resultat} projet={projet} onglet={onglet} setOnglet={setOnglet} demande={demande} setDemande={setDemande} jeton={jeton} onExpire={deconnecter} />
           )}
         </section>
       </main>
@@ -200,10 +216,11 @@ export function App() {
   );
 }
 
-function Resultats({ r, onglet: ongletDemande, setOnglet, demande, setDemande, jeton, onExpire }: {
-  r: Resultat; onglet: Onglet; setOnglet: (o: Onglet) => void; demande: DemandeDevis; setDemande: (d: DemandeDevis) => void; jeton: string | null; onExpire: () => void;
+function Resultats({ r, projet, onglet: ongletDemande, setOnglet, demande, setDemande, jeton, onExpire }: {
+  r: Reponse; projet: Projet; onglet: Onglet; setOnglet: (o: Onglet) => void; demande: DemandeDevis; setDemande: (d: DemandeDevis) => void; jeton: string | null; onExpire: () => void;
 }) {
-  const admin = !!jeton;
+  const admin = !!jeton && r.niveau === "complet";
+  const rc = r as Resultat; // n'est utilisé que si admin (réponse complète)
   // Le client voit un résumé ; le détail (schémas, références) est réservé à l'espace Power Up
   const onglets: [Onglet, string][] = admin
     ? [["synthese", "Synthèse"], ["circuits", "Circuits"], ["unifilaire", "Unifilaire"], ["implantation", "Implantation"], ["nomenclature", "Nomenclature"], ["demandes", "Demandes reçues"]]
@@ -229,7 +246,7 @@ function Resultats({ r, onglet: ongletDemande, setOnglet, demande, setDemande, j
       {onglet === "synthese" && (
         <div className="contenu">
           <h3>Tête de tableau</h3>
-          <p><strong>{r.tete.designation}</strong><br />{admin && <>{r.tete.reference}<br /></>}<span className="discret">{r.tete.note}</span></p>
+          <p><strong>{r.tete.designation}</strong><br />{admin && <>{rc.tete.reference}<br /></>}<span className="discret">{r.tete.note}</span></p>
           <h3>Bilan de puissance</h3>
           <ul className="bilan">
             <li>Puissance installée : <strong>{(r.bilan.puissanceInstalleeW / 1000).toFixed(1)} kW</strong></li>
@@ -242,7 +259,7 @@ function Resultats({ r, onglet: ongletDemande, setOnglet, demande, setDemande, j
             <thead><tr><th>ID</th><th>Calibre</th><th>Type</th><th>Phase</th><th>Circuits</th>{admin && <th>Référence</th>}</tr></thead>
             <tbody>
               {r.differentiels.map((d) => (
-                <tr key={d.repere}><td>{d.repere}</td><td>{d.poles} {d.calibre} A</td><td><span className={`pastille t${d.type}`}>{d.type}</span> 30 mA</td><td>{d.phase}</td><td>{d.circuits.join(", ")}</td>{admin && <td className="ref">{d.reference}</td>}</tr>
+                <tr key={d.repere}><td>{d.repere}</td><td>{d.poles} {d.calibre} A</td><td><span className={`pastille t${d.type}`}>{d.type}</span> 30 mA</td><td>{d.phase}</td><td>{d.circuits.join(", ")}</td>{admin && <td className="ref">{rc.differentiels.find((x) => x.repere === d.repere)?.reference}</td>}</tr>
               ))}
             </tbody>
           </table>
@@ -281,7 +298,7 @@ function Resultats({ r, onglet: ongletDemande, setOnglet, demande, setDemande, j
               <tr><th>Rep.</th><th>Circuit</th><th>ID</th><th>Ph.</th><th>Pts</th><th>P (W)</th><th>Ib (A)</th><th>Protection</th><th>Section</th><th>Câble</th><th>L (m)</th><th>ΔU</th><th>Réf.</th></tr>
             </thead>
             <tbody>
-              {r.circuits.map((c) => (
+              {rc.circuits.map((c) => (
                 <tr key={c.repere} title={c.notes.join("\n")}>
                   <td>{c.repere}</td>
                   <td>{c.designation}{c.notes.length > 0 && <div className="notes">{c.notes.join(" · ")}</div>}</td>
@@ -298,15 +315,15 @@ function Resultats({ r, onglet: ongletDemande, setOnglet, demande, setDemande, j
         </div>
       )}
 
-      {onglet === "unifilaire" && <div className="contenu defile schema" dangerouslySetInnerHTML={{ __html: svgUnifilaire(r) }} />}
-      {onglet === "implantation" && <div className="contenu defile schema" dangerouslySetInnerHTML={{ __html: svgImplantation(r) }} />}
+      {onglet === "unifilaire" && <div className="contenu defile schema" dangerouslySetInnerHTML={{ __html: svgUnifilaire(rc) }} />}
+      {onglet === "implantation" && <div className="contenu defile schema" dangerouslySetInnerHTML={{ __html: svgImplantation(rc) }} />}
 
       {onglet === "nomenclature" && (
         <div className="contenu defile">
           <table>
             <thead><tr><th>Référence</th><th>Désignation</th><th>Gamme</th><th>Qté</th></tr></thead>
             <tbody>
-              {r.nomenclature.map((l) => (
+              {rc.nomenclature.map((l) => (
                 <tr key={l.designation}>
                   <td className="ref">{l.reference}</td><td>{l.designation}</td><td>{l.gamme}</td><td>{l.quantite}{l.categorie === "Câbles" ? " m" : ""}</td>
                 </tr>
@@ -318,7 +335,7 @@ function Resultats({ r, onglet: ongletDemande, setOnglet, demande, setDemande, j
       )}
 
       {onglet === "demandes" && jeton && <DemandesRecues jeton={jeton} onExpire={onExpire} />}
-      {onglet === "devis" && <FormulaireDemandeDevis r={r} demande={demande} setDemande={setDemande} />}
+      {onglet === "devis" && <FormulaireDemandeDevis projet={projet} demande={demande} setDemande={setDemande} />}
     </>
   );
 }

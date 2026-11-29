@@ -1,21 +1,12 @@
 import { useState } from "react";
-import type { Resultat } from "../engine/types";
-import type { DemandeDevis } from "./cle";
+import type { Projet } from "../engine/types";
+import type { DemandeDevis } from "../shared/demande";
 
 type Etat = { etat: "saisie" } | { etat: "envoi" } | { etat: "envoye"; numero: string } | { etat: "erreur"; message: string };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function blobVersBase64(b: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const lecteur = new FileReader();
-    lecteur.onload = () => resolve(String(lecteur.result).split(",")[1] ?? "");
-    lecteur.onerror = reject;
-    lecteur.readAsDataURL(b);
-  });
-}
-
-export function FormulaireDemandeDevis({ r, demande, setDemande }: { r: Resultat; demande: DemandeDevis; setDemande: (d: DemandeDevis) => void }) {
+export function FormulaireDemandeDevis({ projet, demande, setDemande }: { projet: Projet; demande: DemandeDevis; setDemande: (d: DemandeDevis) => void }) {
   const [etat, setEtat] = useState<Etat>({ etat: "saisie" });
   const maj = (patch: Partial<DemandeDevis>) => setDemande({ ...demande, ...patch });
   const valide = demande.nom.trim() && EMAIL.test(demande.email.trim()) && demande.consentement && (demande.profil === "particulier" || demande.societe.trim());
@@ -25,29 +16,15 @@ export function FormulaireDemandeDevis({ r, demande, setDemande }: { r: Resultat
     if (!valide) return;
     setEtat({ etat: "envoi" });
     try {
-      const numero = `DDV-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-      const { genererDemandePdf } = await import("./pdf");
-      const pdf = await blobVersBase64(await genererDemandePdf(r, demande, numero));
+      // le dimensionnement et le dossier PDF sont recalculés par le serveur
       const rep = await fetch("/api/demande-devis", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          numero,
-          demande,
-          projet: r.projet,
-          synthese: {
-            circuits: r.circuits.length,
-            differentiels: r.differentiels.length,
-            abonnementKva: r.bilan.abonnementKva,
-            coffret: r.coffret.reference,
-            nomenclature: r.nomenclature,
-          },
-          pdf,
-        }),
+        body: JSON.stringify({ demande, projet }),
       });
       const corps = await rep.json().catch(() => ({}));
       if (!rep.ok) throw new Error(corps.erreur ?? `HTTP ${rep.status}`);
-      setEtat({ etat: "envoye", numero: corps.numero ?? numero });
+      setEtat({ etat: "envoye", numero: corps.numero });
     } catch (err) {
       setEtat({ etat: "erreur", message: (err as Error).message });
     }

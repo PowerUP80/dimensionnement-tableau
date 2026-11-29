@@ -131,23 +131,3 @@ export function svgImplantation(r: Resultat): string {
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${largeur} ${hauteur}" width="${largeur}" height="${hauteur}" font-family="Helvetica, Arial, sans-serif">${p.join("")}</svg>`;
 }
-
-/** Convertit un SVG en PNG (data URL) pour l'insérer dans le PDF */
-export function svgVersPng(svg: string, echelle = 2): Promise<{ data: string; largeur: number; hauteur: number }> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const w = Number(svg.match(/width="(\d+(?:\.\d+)?)"/)![1]);
-    const h = Number(svg.match(/height="(\d+(?:\.\d+)?)"/)![1]);
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = w * echelle;
-      canvas.height = h * echelle;
-      const ctx = canvas.getContext("2d")!;
-      ctx.scale(echelle, echelle);
-      ctx.drawImage(img, 0, 0, w, h);
-      resolve({ data: canvas.toDataURL("image/png"), largeur: w, hauteur: h });
-    };
-    img.onerror = reject;
-    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-  });
-}

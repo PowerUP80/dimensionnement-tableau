@@ -3,6 +3,7 @@
 // ⚠ Ces valeurs doivent être validées par un professionnel avant toute exploitation commerciale.
 
 import type { Courbe, Isolant, ModePose, TypeDiff, TypeEquipement, TypePiece } from "./types";
+export { LIBELLE_PIECE, LIBELLE_POSE } from "../shared/libelles";
 
 export const TENSION_MONO = 230;
 export const TENSION_TRI = 400;
@@ -42,13 +43,6 @@ export const IZ: TableIz = {
   },
 };
 
-export const LIBELLE_POSE: Record<ModePose, string> = {
-  B1: "Conducteurs isolés sous conduit encastré (ICTA)",
-  B2: "Câble multiconducteur sous conduit / goulotte",
-  C: "Câble fixé sur paroi",
-  E: "Câble sur chemin de câbles perforé",
-  D1: "Câble enterré sous fourreau",
-};
 
 /** Facteur de correction de température ambiante (référence 30 °C) */
 export function facteurTemperature(isolant: Isolant, t: number): number {
@@ -194,12 +188,6 @@ export const PROFILS: Record<TypeEquipement, ProfilEquipement> = {
   circuit_libre: { libelle: "Circuit", puissanceW: 2000, cosPhi: 0.9, foisonnement: 0.7, courbe: "C", typeDiff: "A", dedie: true },
 };
 
-export const LIBELLE_PIECE: Record<TypePiece, string> = {
-  sejour: "Séjour / salon", chambre: "Chambre", cuisine: "Cuisine", sdb: "Salle de bain", wc: "WC",
-  entree: "Entrée", couloir: "Couloir / dégagement", bureau: "Bureau", cellier: "Cellier", garage: "Garage",
-  exterieur: "Extérieur", buanderie: "Buanderie", local_technique: "Local technique", commerce: "Surface de vente",
-  atelier: "Atelier", autre: "Autre",
-};
 
 export function calibreSuperieur(i: number): number {
   return CALIBRES.find((c) => c >= i - 1e-9) ?? CALIBRES[CALIBRES.length - 1];

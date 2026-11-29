@@ -7,6 +7,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
+// Moteur de calcul compilé (npm run build) : il ne quitte jamais le serveur
+import { analyserTexte, depuisIA, dimensionner, pdfDemande, resumer, validerProjet } from "../build/serveur/api.js";
 
 const racine = fileURLToPath(new URL("..", import.meta.url));
 const dist = join(racine, "dist");
@@ -35,17 +37,30 @@ const SMTP_URL = process.env.SMTP_URL; // ex. smtps://utilisateur:motdepasse@smt
 const EXPEDITEUR = process.env.SMTP_FROM ?? DESTINATAIRE;
 
 async function enregistrerDemande(corps) {
-  const { demande, projet, synthese, pdf } = corps ?? {};
+  const { demande } = corps ?? {};
   const email = String(demande?.email ?? "").trim();
   if (!demande?.nom?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !demande?.consentement) {
     throw Object.assign(new Error("Coordonnées incomplètes"), { status: 400 });
   }
-  const numero = String(corps.numero ?? "").replace(/[^A-Z0-9-]/gi, "").slice(0, 40) || `DDV-${Date.now()}`;
+  const projet = validerProjet(corps.projet);
+  const resultat = dimensionner(projet);
+  const synthese = {
+    circuits: resultat.circuits.length,
+    differentiels: resultat.differentiels.length,
+    abonnementKva: resultat.bilan.abonnementKva,
+    coffret: resultat.coffret.reference,
+  };
+  const numero = `DDV-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
   await mkdir(DOSSIER_DEMANDES, { recursive: true });
   const recu = new Date().toISOString();
-  await writeFile(join(DOSSIER_DEMANDES, `${numero}.json`), JSON.stringify({ numero, recu, demande, projet, synthese }, null, 2));
-  const pdfBuffer = typeof pdf === "string" && pdf ? Buffer.from(pdf, "base64") : null;
-  if (pdfBuffer) await writeFile(join(DOSSIER_DEMANDES, `${numero}.pdf`), pdfBuffer);
+  await writeFile(join(DOSSIER_DEMANDES, `${numero}.json`), JSON.stringify({ numero, recu, demande, projet, synthese, resultat }, null, 2));
+  let pdfBuffer = null;
+  try {
+    pdfBuffer = Buffer.from(await pdfDemande(resultat, demande, numero));
+    await writeFile(join(DOSSIER_DEMANDES, `${numero}.pdf`), pdfBuffer);
+  } catch (e) {
+    console.error(`PDF de la demande ${numero} non généré :`, e);
+  }
 
   let envoyeParEmail = false;
   if (SMTP_URL && DESTINATAIRE) try {
@@ -72,7 +87,7 @@ async function enregistrerDemande(corps) {
       text: lignes.join("\n"),
       attachments: [
         ...(pdfBuffer ? [{ filename: `${numero}.pdf`, content: pdfBuffer }] : []),
-        { filename: `${numero}.json`, content: JSON.stringify({ demande, projet, synthese }, null, 2) },
+        { filename: `${numero}.json`, content: JSON.stringify({ demande, projet, synthese, resultat }, null, 2) },
       ],
     });
     envoyeParEmail = true;
@@ -87,9 +102,8 @@ const client = process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN
 
 async function analyser(texte) {
   if (!client) {
-    const err = new Error("Analyse IA non configurée (ANTHROPIC_API_KEY absente)");
-    err.status = 503;
-    throw err;
+    const { projet, nonReconnu } = analyserTexte(texte);
+    return { projet, source: "locale", remarques: nonReconnu.length ? [`Non reconnu : « ${nonReconnu.join(" », « ")} »`] : [] };
   }
   const reponse = await client.beta.messages.create({
     model: MODELE,
@@ -107,7 +121,8 @@ async function analyser(texte) {
   }
   const bloc = reponse.content.find((b) => b.type === "text");
   if (!bloc) throw new Error("Réponse vide");
-  return JSON.parse(bloc.text);
+  const { projet, remarques } = depuisIA(JSON.parse(bloc.text));
+  return { projet, source: "ia", remarques };
 }
 
 const TYPES = {
@@ -171,7 +186,7 @@ async function lireCorps(req) {
   let taille = 0;
   for await (const m of req) {
     taille += m.length;
-    if (taille > 8_000_000) throw Object.assign(new Error("Texte trop long"), { status: 413 });
+    if (taille > 1_000_000) throw Object.assign(new Error("Texte trop long"), { status: 413 });
     morceaux.push(m);
   }
   return JSON.parse(Buffer.concat(morceaux).toString("utf8") || "{}");
@@ -214,9 +229,23 @@ createServer(async (req, res) => {
     if (req.url === "/api/analyse" && req.method === "POST") {
       const { texte } = await lireCorps(req);
       if (typeof texte !== "string" || !texte.trim()) throw Object.assign(new Error("Texte manquant"), { status: 400 });
-      const projet = await analyser(texte);
+      let reponse;
+      try {
+        reponse = await analyser(texte);
+      } catch (e) {
+        // IA indisponible ou refus : analyse locale
+        console.error("Analyse IA :", e.message);
+        const { projet, nonReconnu } = analyserTexte(texte);
+        reponse = { projet, source: "locale", remarques: nonReconnu.length ? [`Non reconnu : « ${nonReconnu.join(" », « ")} »`] : [] };
+      }
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify(projet));
+      return res.end(JSON.stringify(reponse));
+    }
+    if (req.url === "/api/dimensionner" && req.method === "POST") {
+      const { projet } = await lireCorps(req);
+      const resultat = dimensionner(validerProjet(projet));
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(jetonValide(req) ? { niveau: "complet", ...resultat } : resumer(resultat)));
     }
     if (req.url === "/api/demande-devis" && req.method === "POST") {
       const resultat = await enregistrerDemande(await lireCorps(req));

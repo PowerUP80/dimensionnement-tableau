@@ -182,3 +182,15 @@ export interface Resultat {
   nomenclature: LigneNomenclature[];
   avertissements: Avertissement[];
 }
+
+/** Ce que le client (non connecté) reçoit : pas de références, de sections ni de schémas */
+export interface Resume {
+  niveau: "resume";
+  gamme: Gamme;
+  circuits: Pick<Circuit, "repere" | "designation" | "in" | "differentiel" | "pieces">[];
+  differentiels: Pick<Differentiel, "repere" | "calibre" | "type" | "poles" | "phase" | "circuits">[];
+  tete: { designation: string; note: string; calibre: number };
+  bilan: Resultat["bilan"];
+  coffret: { rangees: number; modulesParRangee: number };
+  avertissements: Avertissement[];
+}

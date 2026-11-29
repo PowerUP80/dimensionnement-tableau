@@ -7,13 +7,15 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "node --env-file-if-exists=.env server/index.mjs",
-    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && vite build --ssr src/serveur/api.ts --outDir build/serveur --emptyOutDir",
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:serveur": "vite build --ssr src/serveur/api.ts --outDir build/serveur --emptyOutDir"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@resvg/resvg-js": "^2.6.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "nodemailer": "^10.6.1",
